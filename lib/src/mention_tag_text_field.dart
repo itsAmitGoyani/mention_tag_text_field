@@ -118,6 +118,12 @@ class MentionTagTextField extends TextField {
 
   static Widget _defaultContextMenuBuilder(
       BuildContext context, EditableTextState editableTextState) {
+    // Mirrors the stock TextField default: prefer the NATIVE system context
+    // menu (iOS 16+) over the Flutter-drawn toolbar. The old unconditional
+    // AdaptiveTextSelectionToolbar bypassed it and read as non-native.
+    if (SystemContextMenu.isSupportedByField(editableTextState)) {
+      return SystemContextMenu.editableText(editableTextState: editableTextState);
+    }
     return AdaptiveTextSelectionToolbar.editableText(
       editableTextState: editableTextState,
     );
@@ -248,6 +254,12 @@ class MentionTagTextFormField extends TextFormField {
 
   static Widget _defaultContextMenuBuilder(
       BuildContext context, EditableTextState editableTextState) {
+    // Mirrors the stock TextField default: prefer the NATIVE system context
+    // menu (iOS 16+) over the Flutter-drawn toolbar. The old unconditional
+    // AdaptiveTextSelectionToolbar bypassed it and read as non-native.
+    if (SystemContextMenu.isSupportedByField(editableTextState)) {
+      return SystemContextMenu.editableText(editableTextState: editableTextState);
+    }
     return AdaptiveTextSelectionToolbar.editableText(
       editableTextState: editableTextState,
     );
@@ -374,7 +386,14 @@ class CupertinoMentionTagTextField extends CupertinoTextField {
 
   static Widget _defaultContextMenuBuilder(
       BuildContext context, EditableTextState editableTextState) {
-    return AdaptiveTextSelectionToolbar.editableText(
+    // Mirrors the stock CupertinoTextField default: prefer the NATIVE system
+    // context menu (iOS 16+) over the Flutter-drawn toolbar. The old
+    // unconditional Material AdaptiveTextSelectionToolbar bypassed it (and was
+    // the Material toolbar besides) — it read as non-native.
+    if (SystemContextMenu.isSupportedByField(editableTextState)) {
+      return SystemContextMenu.editableText(editableTextState: editableTextState);
+    }
+    return CupertinoAdaptiveTextSelectionToolbar.editableText(
       editableTextState: editableTextState,
     );
   }
