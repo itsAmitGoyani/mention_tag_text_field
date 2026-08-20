@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:mention_tag_text_field/src/mention_aware_context_menu.dart';
 import 'package:mention_tag_text_field/src/mention_tag_decoration.dart';
 import 'package:mention_tag_text_field/src/mention_tag_text_editing_controller.dart';
 
@@ -118,15 +119,11 @@ class MentionTagTextField extends TextField {
 
   static Widget _defaultContextMenuBuilder(
       BuildContext context, EditableTextState editableTextState) {
-    // Mirrors the stock TextField default: prefer the NATIVE system context
-    // menu (iOS 16+) over the Flutter-drawn toolbar. The old unconditional
-    // AdaptiveTextSelectionToolbar bypassed it and read as non-native.
-    if (SystemContextMenu.isSupportedByField(editableTextState)) {
-      return SystemContextMenu.editableText(editableTextState: editableTextState);
-    }
-    return AdaptiveTextSelectionToolbar.editableText(
-      editableTextState: editableTextState,
-    );
+    // Mirrors the stock TextField default (native system menu on iOS 16+,
+    // Flutter toolbar otherwise). When the selection covers a mention chip,
+    // copy / cut are swapped for versions that put the label-expanded text on
+    // the clipboard instead of the raw escape character.
+    return MentionAwareContextMenu.material(context, editableTextState);
   }
 
   void _setControllerProperties(
@@ -254,15 +251,11 @@ class MentionTagTextFormField extends TextFormField {
 
   static Widget _defaultContextMenuBuilder(
       BuildContext context, EditableTextState editableTextState) {
-    // Mirrors the stock TextField default: prefer the NATIVE system context
-    // menu (iOS 16+) over the Flutter-drawn toolbar. The old unconditional
-    // AdaptiveTextSelectionToolbar bypassed it and read as non-native.
-    if (SystemContextMenu.isSupportedByField(editableTextState)) {
-      return SystemContextMenu.editableText(editableTextState: editableTextState);
-    }
-    return AdaptiveTextSelectionToolbar.editableText(
-      editableTextState: editableTextState,
-    );
+    // Mirrors the stock TextField default (native system menu on iOS 16+,
+    // Flutter toolbar otherwise). When the selection covers a mention chip,
+    // copy / cut are swapped for versions that put the label-expanded text on
+    // the clipboard instead of the raw escape character.
+    return MentionAwareContextMenu.material(context, editableTextState);
   }
 
   void _setControllerProperties(
@@ -386,16 +379,11 @@ class CupertinoMentionTagTextField extends CupertinoTextField {
 
   static Widget _defaultContextMenuBuilder(
       BuildContext context, EditableTextState editableTextState) {
-    // Mirrors the stock CupertinoTextField default: prefer the NATIVE system
-    // context menu (iOS 16+) over the Flutter-drawn toolbar. The old
-    // unconditional Material AdaptiveTextSelectionToolbar bypassed it (and was
-    // the Material toolbar besides) — it read as non-native.
-    if (SystemContextMenu.isSupportedByField(editableTextState)) {
-      return SystemContextMenu.editableText(editableTextState: editableTextState);
-    }
-    return CupertinoAdaptiveTextSelectionToolbar.editableText(
-      editableTextState: editableTextState,
-    );
+    // Mirrors the stock CupertinoTextField default (native system menu on
+    // iOS 16+, Cupertino toolbar otherwise). When the selection covers a
+    // mention chip, copy / cut are swapped for versions that put the
+    // label-expanded text on the clipboard instead of the raw escape character.
+    return MentionAwareContextMenu.cupertino(context, editableTextState);
   }
 
   void _setControllerProperties(

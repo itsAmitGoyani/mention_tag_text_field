@@ -44,12 +44,29 @@ class MentionTagTextEditingController extends TextEditingController {
   String get getText {
     final List<MentionTagElement> tempList = List.from(_mentions);
     return super.text.replaceAllMapped(Constants.mentionEscape, (match) {
+      // Orphan escape (external insertion, e.g. paste): drop it from the output
+      // instead of crashing on an exhausted mention list.
+      if (tempList.isEmpty) return '';
       final MentionTagElement removedMention = tempList.removeAt(0);
       final String mention = mentionTagDecoration.showMentionStartSymbol
           ? removedMention.mention
           : "${removedMention.mentionSymbol}${removedMention.mention}";
       return mention;
     });
+  }
+
+  /// True when the current selection covers at least one mention chip.
+  ///
+  /// The context menu builders use this to decide whether copy / cut must be
+  /// replaced with mention-expanding versions (the raw buffer stores an
+  /// invisible escape character per chip, so the system copy would put that
+  /// character on the clipboard instead of the mention label).
+  bool get selectionContainsMention {
+    final TextSelection selection = this.selection;
+    if (!selection.isValid || selection.isCollapsed) return false;
+    final int start = selection.start.clamp(0, super.text.length);
+    final int end = selection.end.clamp(0, super.text.length);
+    return super.text.substring(start, end).contains(Constants.mentionEscape);
   }
 
   /// Returns selection text with mentions in it
@@ -66,17 +83,30 @@ class MentionTagTextEditingController extends TextEditingController {
     final selectionText = super.text.substring(startIndex, finalIndex);
     final sectionMentionCount = selectionText.countChar(Constants.mentionEscape);
 
-    final tempList = _mentions.sublist(beforeSectionMentionCount);
+    // Clamp against the mention list: the buffer can transiently hold more
+    // escape characters than mentions (e.g. pasted text before it is cleaned).
+    final int mentionsFrom = min(beforeSectionMentionCount, _mentions.length);
+    final tempList = _mentions.sublist(mentionsFrom);
 
     if (cut) {
-      _mentions.removeRange(beforeSectionMentionCount, beforeSectionMentionCount + sectionMentionCount);
-      super.text = super.text.replaceRange(startIndex, finalIndex, '');
+      _mentions.removeRange(mentionsFrom, min(mentionsFrom + sectionMentionCount, _mentions.length));
+      // Atomic update: text AND caret collapsed at the cut start. A plain text
+      // assignment resets the selection to invalid, which breaks caret math in
+      // value listeners (e.g. emoji bookkeeping in subclasses) and leaves the
+      // field without a cursor position.
+      value = TextEditingValue(
+        text: super.text.replaceRange(startIndex, finalIndex, ''),
+        selection: TextSelection.collapsed(offset: startIndex),
+      );
       _temp = super.text;
     }
 
     return selectionText.replaceAllMapped(Constants.mentionEscape, (match) {
+      if (tempList.isEmpty) return '';
       final MentionTagElement removedMention = tempList.removeAt(0);
-      return removedMention.mention;
+      return mentionTagDecoration.showMentionStartSymbol
+          ? removedMention.mention
+          : "${removedMention.mentionSymbol}${removedMention.mention}";
     });
   }
 
@@ -221,8 +251,72 @@ class MentionTagTextEditingController extends TextEditingController {
     _mentionInput = mention;
   }
 
+  /// Removes mention escape characters that entered the text from outside
+  /// [addMention] / [initialMentions]. The raw buffer holds the invisible
+  /// escape character in place of every mention, so text copied out of the
+  /// field carries it; pasting that text back would leave the buffer with more
+  /// escape characters than [_mentions] entries, and every positional lookup
+  /// ([buildTextSpan], [getText]) would crash on an exhausted list.
+  ///
+  /// Only the changed region (diff against [_temp]) is cleaned so existing
+  /// mentions keep their positional mapping. Returns the current, possibly
+  /// cleaned, text.
+  String _stripExternalMentionEscapes() {
+    final String current = super.text;
+    int excess = current.countChar(Constants.mentionEscape) - _mentions.length;
+    if (excess <= 0) return current;
+
+    final String previous = _temp;
+    int prefix = 0;
+    final int maxCommon = min(current.length, previous.length);
+    while (prefix < maxCommon && current[prefix] == previous[prefix]) {
+      prefix++;
+    }
+    int suffix = 0;
+    while (suffix < maxCommon - prefix && current[current.length - 1 - suffix] == previous[previous.length - 1 - suffix]) {
+      suffix++;
+    }
+    int regionStart = prefix;
+    int regionEnd = current.length - suffix;
+    if (regionEnd <= regionStart) {
+      // No inserted region found ([_temp] was stale): clean the whole text.
+      regionStart = 0;
+      regionEnd = current.length;
+    }
+
+    final int caret = selection.base.offset;
+    int removedBeforeCaret = 0;
+    final StringBuffer cleaned = StringBuffer(current.substring(0, regionStart));
+    for (int i = regionStart; i < regionEnd; i++) {
+      final String char = current[i];
+      if (excess > 0 && char == Constants.mentionEscape) {
+        excess--;
+        if (caret >= 0 && i < caret) removedBeforeCaret++;
+        continue;
+      }
+      cleaned.write(char);
+    }
+    cleaned.write(current.substring(regionEnd));
+
+    final String result = cleaned.toString();
+    if (result == current) return current;
+
+    final int newOffset = caret < 0 ? result.length : (caret - removedBeforeCaret).clamp(0, result.length);
+    value = TextEditingValue(
+      text: result,
+      selection: TextSelection.collapsed(offset: newOffset),
+    );
+    return result;
+  }
+
   void onChanged(String value) async {
-    if (onMention == null) return;
+    // Source of truth is the controller text: it may have just been cleaned,
+    // and the [value] the TextField hands over predates listener updates.
+    value = _stripExternalMentionEscapes();
+    if (onMention == null) {
+      _temp = value;
+      return;
+    }
     _indexMentionEnd = null;
     String? mention = _getMention(value);
     _updateOnMention(mention);
@@ -297,6 +391,16 @@ class MentionTagTextEditingController extends TextEditingController {
       style: style,
       children: res.map((e) {
         if (e == Constants.mentionEscape) {
+          if (tempList.isEmpty) {
+            // Orphan escape (external insertion, e.g. paste, not yet cleaned):
+            // render an empty one-slot box so the span length still matches the
+            // buffer and the caret math stays intact, instead of crashing on an
+            // exhausted mention list.
+            return const WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: SizedBox.shrink(),
+            );
+          }
           final mention = tempList.removeAt(0);
 
           return WidgetSpan(
